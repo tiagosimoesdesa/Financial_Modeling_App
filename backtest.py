@@ -8,7 +8,7 @@ import pandas as pd
 TICKERS = ["VT", "BND", "GLD"]
 DATA_START = "2009-01-01"
 DATA_END = "2026-01-01"
-INCEPTION_MONTH = "2009-12"
+INCEPTION_SESSION = pd.Timestamp("2009-12-31")
 FINAL_SESSION = pd.Timestamp("2025-12-31")
 TRADING_DAYS = 252
 TRANSACTION_COST = 0.001
@@ -71,12 +71,16 @@ def evaluate(prices, cash, windows=BASELINE):
         raise ValueError("Choose a moving-average pair from the notebook.")
     short, long = windows
     short_mean, long_mean = prices.rolling(short).mean(), prices.rolling(long).mean()
-    inception_dates = prices.index[prices.index.to_period("M") == INCEPTION_MONTH]
-    if inception_dates.empty:
-        raise ValueError("Missing December 2009 inception prices.")
-    inception = inception_dates[-1]
-    dates = prices.loc[inception:].index
-    if not long_mean.shift(1).loc[inception].notna().all():
+    if INCEPTION_SESSION not in prices.index:
+        raise ValueError("Missing 31 December 2009 inception prices.")
+    dates = prices.loc[INCEPTION_SESSION:FINAL_SESSION].index
+    if dates[-1] != FINAL_SESSION:
+        raise ValueError("Adjusted prices do not cover the full notebook period.")
+    months = dates.to_period("M")
+    missing_months = pd.period_range(INCEPTION_SESSION, FINAL_SESSION, freq="M").difference(months)
+    if len(missing_months):
+        raise ValueError(f"No common price sessions in {missing_months[0]}.")
+    if not long_mean.shift(1).loc[INCEPTION_SESSION].notna().all():
         raise ValueError("Insufficient price history to initialize the trend rule.")
 
     asset_returns = prices.div(prices.shift(1)).sub(1).loc[dates]
@@ -90,7 +94,6 @@ def evaluate(prices, cash, windows=BASELINE):
         name: np.broadcast_to(weights, returns.shape)
         for name, weights in BENCHMARKS.items()
     })
-    months = dates.to_period("M")
     rebalance = np.r_[months[:-1] != months[1:], False]
     runs = {name: _simulate(returns, rebalance, target) for name, target in targets.items()}
     net = pd.DataFrame({name: result[0] for name, result in runs.items()}, index=dates[1:])

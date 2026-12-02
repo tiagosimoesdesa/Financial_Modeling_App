@@ -32,6 +32,14 @@ python -m streamlit run app.py
 
 The app reads Yahoo Finance adjusted closes and FRED DGS3MO, so the first run needs internet access. It uses 2009 as warm-up and evaluates from the 31 December 2009 close through the 31 December 2025 close. Data providers can revise historical observations, so a fresh download may produce minor differences from saved notebook results.
 
+## Run tests
+
+```sh
+python -m unittest discover -s tests -v
+```
+
+The tests use generated prices and mocked provider responses so they can run without network access after installation.
+
 ## Deploy on Streamlit Community Cloud
 
 Create an app in [Streamlit Community Cloud]([https://share.streamlit.io/](https://group-bk-portfolio-simulator.streamlit.app/)) with this GitHub repository, the `main` branch and `app.py` as the entry point. Use Python 3.12. No app secrets are required. GitHub and Streamlit access can be granted to reviewers through the respective sharing settings.

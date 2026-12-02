@@ -1,6 +1,7 @@
 """Streamlit entry point for the Group BK portfolio simulator."""
 
 import logging
+from datetime import timedelta
 
 import altair as alt
 import streamlit as st
@@ -20,7 +21,7 @@ COLORS = ["#2DD4BF", "#AEBDE1", "#F3B85A"]
 st.set_page_config(page_title="Group BK | Portfolio Simulator", layout="wide")
 
 
-@st.cache_data(ttl="1d", show_spinner=False)
+@st.cache_data(ttl=timedelta(days=1), show_spinner=False)
 def load_market_data():
     return fetch_market_data()
 
