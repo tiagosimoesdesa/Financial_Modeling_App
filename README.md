@@ -2,6 +2,8 @@
 
 Streamlit backtest for the Global Defensive Multi-Asset Portfolio. Choose one of the four short/long moving-average pairs from the Group BK notebook. The default pair is 50/200. Compare the resulting portfolio against equal-weight VT/BND/GLD and 60% VT / 40% BND benchmarks over the same USD history.
 
+The dashboard also shows ETF and cash weights, signal switches, turnover and trading costs, benchmark-relative metrics, rolling 252-session risk and performance, and calendar-year returns. The sensitivity tables compare all four SMA pairs at 10 basis points and the 50/200 baseline at 0, 10, 25 and 50 basis points.
+
 Team Members
 
 Rodrigo Carvalho — 62487
@@ -42,7 +44,7 @@ The tests use generated prices and mocked provider responses so they can run wit
 
 ## Deploy on Streamlit Community Cloud
 
-Create an app in [Streamlit Community Cloud]([https://share.streamlit.io/](https://group-bk-portfolio-simulator.streamlit.app/)) with this GitHub repository, the `main` branch and `app.py` as the entry point. Use Python 3.12. No app secrets are required. GitHub and Streamlit access can be granted to reviewers through the respective sharing settings.
+The live app deploys from this GitHub repository's `main` branch with `app.py` as the entry point in [Streamlit Community Cloud](https://share.streamlit.io/). Use Python 3.12. No app secrets are required. GitHub and Streamlit access can be granted to reviewers through the respective sharing settings.
 
 ## Notebook conventions
 

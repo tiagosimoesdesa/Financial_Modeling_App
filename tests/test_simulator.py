@@ -134,9 +134,29 @@ class BacktestTests(unittest.TestCase):
         returns = np.array([[0, 0, 0, 0], [0.1, 0, 0, 0], [0.2, 0.1, 0, 0]])
         rebalance = np.array([False, True, False])
         targets = np.array([[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]])
-        net, weights = _simulate(returns, rebalance, targets)
-        np.testing.assert_allclose(net, [1.1 * (1 - 0.001 * 2) - 1, 0.1])
-        np.testing.assert_allclose(weights, [[0, 1, 0, 0], [0, 1, 0, 0]])
+        run = _simulate(returns, rebalance, targets)
+        np.testing.assert_allclose(run.net, [1.1 * (1 - 0.001 * 2) - 1, 0.1])
+        np.testing.assert_allclose(run.weights, [[0, 1, 0, 0], [0, 1, 0, 0]])
+        np.testing.assert_allclose(run.turnover, [2, 0])
+
+    def test_notebook_diagnostics_reconcile_with_daily_results(self):
+        baseline = evaluate(self.prices, self.cash)
+        alternative = evaluate(self.prices, self.cash, (20, 100))
+        np.testing.assert_allclose(baseline.allocation.sum(axis=1), 1)
+        self.assertEqual(len(baseline.turnover), 191)
+        self.assertNotIn(FINAL_SESSION, baseline.turnover.index)
+        self.assertEqual(baseline.implementation.loc[STRATEGY, "Signal-driven switches"],
+                         baseline.signal_activity["Executed entries and exits"].sum())
+        np.testing.assert_allclose((1 + baseline.annual_returns).prod(), baseline.wealth.iloc[-1])
+        self.assertEqual(baseline.rolling_volatility.first_valid_index(), baseline.allocation.index[251])
+        self.assertAlmostEqual(baseline.cost_sensitivity.loc["10 bp", "CAGR"],
+                               baseline.performance.loc[STRATEGY, "CAGR"])
+        self.assertAlmostEqual(baseline.cost_sensitivity.loc["0 bp", "CAGR"],
+                               baseline.implementation.loc[STRATEGY, "CAGR before costs"])
+        self.assertTrue(baseline.cost_sensitivity["CAGR"].is_monotonic_decreasing)
+        pd.testing.assert_frame_equal(baseline.cost_sensitivity, alternative.cost_sensitivity)
+        self.assertAlmostEqual(alternative.sma_sensitivity.loc["20/100 SMA", "CAGR"],
+                               alternative.performance.loc[STRATEGY, "CAGR"])
 
     def test_invalid_inputs_fail_before_displaying_results(self):
         with self.assertRaisesRegex(ValueError, "moving-average pair"):
@@ -175,12 +195,14 @@ class DashboardTests(unittest.TestCase):
                     self.assertFalse(app.error)
                     self.assertEqual([tab.label for tab in app.tabs], ["Growth of $1", "Drawdown"])
                     charts = app.get("vega_lite_chart") + app.get("arrow_vega_lite_chart")
-                    self.assertEqual(len(charts), 2)
+                    self.assertEqual(len(charts), 9)
                     self.assertEqual(len(app.metric), 3)
                     expected = evaluate(self.prices, self.cash, windows)
                     self.assertEqual(app.metric[0].value, f"{expected.performance.loc[STRATEGY, 'CAGR']:.2%}")
                     pd.testing.assert_frame_equal(app.dataframe[0].value, expected.performance)
                     pd.testing.assert_frame_equal(app.dataframe[1].value, expected.relative)
+                    pd.testing.assert_frame_equal(app.dataframe[2].value, expected.implementation)
+                    pd.testing.assert_frame_equal(app.dataframe[5].value, expected.sma_sensitivity)
 
     def test_data_error_shows_retry_and_successful_retry_recovers(self):
         outcomes = [URLError("provider unavailable"), (self.prices, self.cash)]

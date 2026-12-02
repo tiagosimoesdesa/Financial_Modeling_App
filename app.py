@@ -12,6 +12,7 @@ from backtest import (
     EQUAL_WEIGHT,
     SMA_WINDOWS,
     STRATEGY,
+    TRANSACTION_COST,
     evaluate,
 )
 from market_data import fetch_market_data
@@ -73,6 +74,42 @@ def format_metrics(table, formats):
     return table.style.format(formats, na_rep="—")
 
 
+def plot_series(values, unit, mark="line"):
+    data = values.rename_axis("Date").reset_index()
+    chart = alt.Chart(data).transform_fold(list(values.columns), as_=["Series", "Value"])
+    chart = chart.mark_area() if mark == "area" else chart.mark_line()
+    return chart.encode(
+        x=alt.X("Date:T", title=None, axis=alt.Axis(format="%Y")),
+        y=alt.Y("Value:Q", title=None, axis=alt.Axis(format=unit)),
+        color=alt.Color("Series:N", title=None, sort=list(values.columns)),
+        tooltip=[alt.Tooltip("Date:T", format="%d %b %Y"), "Series:N",
+                 alt.Tooltip("Value:Q", format=unit)],
+    ).properties(height=230)
+
+
+def show_implementation(results):
+    st.markdown("**End-of-day allocation**")
+    st.altair_chart(plot_series(results.allocation, ".1%", mark="area"), width="stretch")
+    st.markdown("**Two-way ETF turnover at each rebalance**")
+    trades = results.turnover.rename_axis("Date").reset_index()
+    chart = alt.Chart(trades).mark_bar(size=4).encode(
+        x=alt.X("Date:T", title=None, axis=alt.Axis(format="%Y")),
+        y=alt.Y("Traded fraction:Q", title=None, axis=alt.Axis(format="%")),
+        color=alt.Color("Trade type:N", title=None),
+        tooltip=[alt.Tooltip("Date:T", format="%d %b %Y"), "Trade type:N",
+                 alt.Tooltip("Traded fraction:Q", format=".2%")],
+    ).properties(height=220)
+    st.altair_chart(chart, width="stretch")
+    formats = dict.fromkeys(results.implementation.columns, "{:.2%}")
+    formats.update({"Rebalancing dates": "{:d}", "Signal-driven switches": "{:d}"})
+    st.dataframe(format_metrics(results.implementation, formats), width="stretch")
+    st.caption(f"All three portfolios pay {TRANSACTION_COST * 1e4:g} bp per dollar of ETF turnover. "
+               "Cost drag is the difference between CAGR before and after costs.")
+    st.dataframe(results.signal_activity, width="stretch")
+    st.caption("An executed entry or exit is counted at a monthly rebalance. Daily crossovers count "
+               "every change in an ETF’s daily signal.")
+
+
 intro, controls = st.columns([3, 2], gap="large", vertical_alignment="center")
 with intro:
     st.title("Group BK Portfolio Simulator")
@@ -123,17 +160,56 @@ with drawdown_tab:
 st.subheader("Performance comparison")
 percentages = [
     "Annualized average return", "CAGR", "Annualized volatility",
-    "Maximum drawdown", "Average cash weight",
+    "Maximum drawdown", "Average drawdown", "Average cash weight",
 ]
 number_formats = {key: "{:.2%}" for key in percentages}
-number_formats.update({"Ending value of $1": "${:.2f}", "Sharpe ratio": "{:.2f}"})
+number_formats.update({
+    "Ending value of $1": "${:.2f}", "Sharpe ratio": "{:.2f}", "Drawdown days per year": "{:.2f}",
+})
 st.dataframe(format_metrics(results.performance, number_formats), width="stretch")
+st.caption(f"Average annualized 3-month Treasury yield over the sample {results.annual_risk_free_rate:.2%}.")
 with st.expander("Benchmark-relative metrics"):
-    st.dataframe(format_metrics(results.relative, {
-        "Annualized alpha": "{:.2%}", "Beta": "{:.2f}", "Information ratio": "{:.2f}",
-    }), width="stretch")
+    relative_formats = dict.fromkeys(results.relative.columns, "{:.2f}")
+    for metric in ("Annualized alpha", "Annualized active return", "Annualized tracking error"):
+        relative_formats[metric] = "{:.2%}"
+    st.dataframe(format_metrics(results.relative, relative_formats), width="stretch")
     st.caption("Alpha and beta use a regression of daily excess returns against each benchmark. "
-               "Information ratio is annualized active return divided by annualized tracking error.")
+               "Information ratio scales active return by tracking error. Appraisal ratio scales "
+               "annualized alpha by annualized residual volatility.")
+
+with st.expander("Allocation, turnover and trading costs"):
+    show_implementation(results)
+
+with st.expander("Rolling risk and performance"):
+    st.caption("Each chart uses a trailing 252-session window.")
+    for title, values, units in (
+        ("Annualized volatility", results.rolling_volatility, ".1%"),
+        ("Sharpe ratio", results.rolling_sharpe, ".2f"),
+        ("Strategy beta vs. each benchmark", results.rolling_beta, ".2f"),
+        ("Annualized active return vs. equal-weight", results.rolling_active, ".1%"),
+    ):
+        st.markdown(f"**{title}**")
+        st.altair_chart(plot_series(values.dropna(how="all"), units), width="stretch")
+
+with st.expander("Calendar-year returns"):
+    annual = results.annual_returns.reset_index()
+    chart = alt.Chart(annual).transform_fold(PORTFOLIOS, as_=["Portfolio", "Return"]).mark_bar().encode(
+        x=alt.X("Year:O", title=None),
+        xOffset=alt.XOffset("Portfolio:N", sort=PORTFOLIOS),
+        y=alt.Y("Return:Q", title=None, axis=alt.Axis(format="%")),
+        color=alt.Color("Portfolio:N", scale=alt.Scale(domain=PORTFOLIOS, range=COLORS)),
+        tooltip=["Year:O", "Portfolio:N", alt.Tooltip("Return:Q", format=".2%")],
+    ).properties(height=240)
+    st.altair_chart(chart, width="stretch")
+    st.dataframe(format_metrics(results.annual_returns, dict.fromkeys(PORTFOLIOS, "{:.2%}")),
+                 width="stretch")
+
+with st.expander("Sensitivity to SMA windows and trading costs"):
+    formats = {"CAGR": "{:.2%}", "Sharpe ratio": "{:.2f}", "Maximum drawdown": "{:.2%}"}
+    st.markdown(f"**Moving-average scenarios at {TRANSACTION_COST * 1e4:g} bp per trade**")
+    st.dataframe(format_metrics(results.sma_sensitivity, formats), width="stretch")
+    st.markdown("**Trading cost scenarios for the 50/200 baseline**")
+    st.dataframe(format_metrics(results.cost_sensitivity, formats), width="stretch")
 
 with st.expander("Backtest methodology"):
     st.markdown(
